@@ -43,6 +43,8 @@ log = logging.getLogger("voice_dataset_builder")
 
 CACHE_VERSION = 2
 """Bump when a cached file's meaning changes."""
+METRICS_VERSION = 3
+"""Bump when a signal measurement changes (only the measure stage runs again)."""
 EXIT_OK, EXIT_FATAL, EXIT_CONFIG, EXIT_PARTIAL = 0, 1, 2, 3
 
 
@@ -162,7 +164,7 @@ class _Run:
         self.asr_tag = stable_hash({"s": self.seg_tag, "engine": tc.engine, "model": tc.model, "lang": tc.language,
                                     "beam": tc.beam_size, "sidecar": tc.sidecar, "seed": c.run.seed,
                                     "custom": getattr(self.engine, "name", None)})
-        self.met_tag = stable_hash({"s": self.seg_tag, "v": CACHE_VERSION})
+        self.met_tag = stable_hash({"s": self.seg_tag, "v": METRICS_VERSION})
         self.mos_tag = stable_hash({"s": self.seg_tag, "v": CACHE_VERSION})
 
     def _vad_name(self) -> str:
