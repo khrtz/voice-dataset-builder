@@ -115,7 +115,7 @@ class QualityThresholds:
     min_snr_db: float | None = 20.0
     """Estimated SNR (spectral percentile method, ``metrics.estimate_snr``). Chosen on the dev split of the
     synthetic evaluation (README, "Measured numbers"): utterances mixed with noise or music at 0-10 dB read at most
-    13.5 dB, clean ones at least 38 dB; 20 dB keeps a margin above the noisy side."""
+    10.8 dB, clean ones at least 37.0 dB; 20 dB keeps the margin on the noisy side."""
     max_clip_ratio: float | None = 0.001
     """Share of samples in flat runs at the peak (``metrics.clip_ratio``). voicekit's value."""
     min_bandwidth_ratio: float | None = 0.8

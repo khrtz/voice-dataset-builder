@@ -4,8 +4,6 @@ A Python pipeline that turns a folder of recordings into a clean utterance datas
 
 [日本語](README.md) ・ English
 
-> **Status: work in progress — phase 2 (pipeline and evaluation).** The API and the output layout may still change.
-
 ![license MIT](https://img.shields.io/badge/license-MIT-0a58ca?style=flat-square)
 ![python 3.10-3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-0a58ca?style=flat-square)
 ![typed](https://img.shields.io/badge/types-py.typed-8a8f98?style=flat-square)
@@ -95,7 +93,7 @@ split_max = 12.0          # longer utterances are split at a quiet point
 references = ["refs/me_01.wav", "refs/me_02.wav"]
 
 [quality]
-min_snr_db = 20.0         # default 15
+min_snr_db = 25.0         # default 20
 max_duration = 15.0
 min_avg_logprob = -0.8    # a rule set to None (left out in TOML) is not applied
 
@@ -229,7 +227,7 @@ Measured per utterance and judged with the `[quality]` thresholds. Any threshold
 | reason code | measurement | default | basis |
 | --- | --- | --- | --- |
 | `too_short` / `too_long` | duration | 1-20 s | the author's original tool. Short clips carry little prosody; long ones strain training batches |
-| `low_snr` | estimated SNR | at least 15 dB | see "SNR estimate"; chosen on the dev split of the test corpus |
+| `low_snr` | estimated SNR | at least 20 dB | see "SNR estimate". On the dev split, utterances with noise or music read 10.8 dB at most and clean ones 37.0 dB at least; the margin is put on the noisy side |
 | `clipping` | share of samples in flat runs at the peak (measured on the unseparated audio) | at most 0.1 % | the original tool |
 | `band_limited` | effective bandwidth (a cliff in the spectrum) | at least 0.8 x the export Nyquist frequency | 17.6 kHz at 44.1 kHz: drops MP3 cut-offs near 16 kHz, telephone 4 kHz and low sample rates. 9.6 kHz is enough for a 24 kHz export |
 | `too_much_silence` | share of 20 ms frames 40 dB or more under the loudest | at most 50 % | cuts with too much padding |
@@ -240,19 +238,24 @@ Measured per utterance and judged with the `[quality]` thresholds. Any threshold
 | `no_speech` | Whisper no_speech_prob | at most 0.6 | the same value as ja-whisper-guard |
 | `low_asr_confidence` | Whisper avg_logprob | at least -1.0 | Whisper's own fallback threshold |
 | `speech_rate_low` / `_high` | characters per second, punctuation removed | 1.5-14 | the original tool's Japanese values; outside them the transcript or the cut is usually wrong. Change per language |
-| `low_mos` | DNSMOS P.835 OVRL (with `mos.enabled`) | at least 3.0 | chosen |
+| `low_mos` | DNSMOS P.835 OVRL (with `mos.enabled`) | at least 2.6 | dev split: clean 2.64-3.36, noise or music 1.09-2.51 |
 | `failed` | an exception for this utterance | — | |
 
 ### SNR estimate
 
-Per frequency bin, the 10th-percentile power of 32 ms frames is taken as the noise and divided by the 10th percentile of the exponential distribution that a periodogram of stationary noise follows, which removes the bias. Speech is sparse in time and frequency, so most bins have quiet frames even inside an utterance. The signal power is the mean power minus the noise.
+Per frequency bin, the 10th-percentile power of about 10 ms frames (75 % overlap) is taken as the noise and divided by the 10th percentile of the exponential distribution that a periodogram of stationary noise follows, which removes the bias. Speech is sparse in time and frequency, so most bins have quiet frames even inside an utterance. The signal power is the mean power minus the noise.
 
 - Measures stationary noise (hiss, hum, air conditioning, continuous music). Not bursts or reverberation.
-- On synthetic signals with only about 20 % speech-free frames it reads 1-5 dB low (never optimistic; `tests/test_metrics.py`). The calibration on the test recordings is in the figure below.
+- On synthetic signals of known SNR (0-30 dB) it reads 2-4 dB low (never optimistic; `tests/test_metrics.py`). The calibration on the evaluation recordings is in "Measured numbers".
 
 ### Bandwidth estimate
 
-The long-term spectrum (Welch, about 43 ms) is smoothed over 100 Hz and scanned for the frequency where "the mean level of the 1.8 kHz below" minus "the highest level anywhere above" is largest. A difference of at least 30 dB is a cliff, and the bandwidth is where the level is 10 dB under the level below the cliff. Lossy-codec cut-offs drop by tens of dB within a few hundred Hz and stay down; natural speech and microphone noise roll off gradually.
+Spectra of about 21 ms frames are scanned for a cliff: "the mean level over 1.8 kHz a little below" minus "the highest level from a little above up to the Nyquist frequency". Two tests; the lower edge found is the bandwidth (where the level is 10 dB under the level below the cliff):
+
+- the noise floor (20th percentile of frame power per bin) drops by 27 dB or more across 500 Hz, that floor is at least 15 dB under the mean there (it is noise, not speech), and the loudest frames (99th percentile) drop by 20 dB or more too (not even a fricative goes above). Finds cuts that roll off over a few kHz, like low-bit-rate MP3.
+- the mean spectrum drops by 30 dB or more across 200 Hz. Finds steep cuts in audio without a noise floor.
+
+A natural recording's noise floor goes on up to the Nyquist frequency; MP3, telephone lines and low sample rates end it at the cut-off.
 
 ## How it works
 
@@ -272,27 +275,149 @@ Model stages (separation, VAD, speaker, transcription, DNSMOS) run over all file
 
 ## Measured numbers
 
-(in progress)
+### Evaluation setup
+
+Everything is synthetic. No real person's voice, stream or someone else's recording is used. The steps are in `scripts/demo/` and can be rerun (the audio itself is not in the repository).
+
+| item | setup |
+| --- | --- |
+| voices | three voices from a local TTS (Irodori-TTS v4.1-Small), picked among the random voices it produces without a reference: one target (candidate 5) and two others (a similar female voice at ECAPA similarity 0.59 to the target, and a male voice at 0.20) |
+| script | 288 fictional Japanese sentences written for this evaluation (`scripts/demo/lines.py`) |
+| recordings | six recordings of about 3.7 min, 48 kHz mono 16-bit (dev 2, test 4). Each has 37 items: 18 clean utterances, 6 kinds of problem x 3, and one short music sting. A -70 dBFS pink-noise room tone runs under everything |
+| problems | `noise`: white, pink or fan-like (with hum) noise at 0-10 dB SNR / `music`: synthetic background music at 0-8 dB / `clip`: gain of 3-6 then clipping at ±1 / `band`: a 32 kbit/s MP3 round trip or an 8 kHz round trip with ffmpeg / `other`: another voice alone / `overlap`: another voice starting 25-60 % into the sentence at 0 to -4 dB |
+| ground truth | each utterance the pipeline cut is matched to the item it overlaps most; anything but `clean` should be dropped |
+| thresholds | only three values were chosen on dev: `min_snr_db = 20`, the bandwidth detector's values and `min_dnsmos_ovrl = 2.6`. The speaker thresholds are voicesieve's (0.45 / 0.25). Everything below is the four test recordings |
+| machine | the author's PC (RTX 3080 10 GB). Whisper large-v3 int8, ECAPA, Silero VAD 6.3 |
+
+### Selection accuracy (test, default configuration)
+
+| item | value |
+| --- | --- |
+| utterances cut | 257 (127 of them on items with a problem) |
+| dropped utterances that really had a problem (precision) | **0.982** (0.995 weighted by time) |
+| utterances with a problem that were dropped (recall) | **0.858** (0.836 by time) |
+| clean utterances kept | **0.985** (128 of 130; the two dropped are sub-second pieces where the VAD split a sentence) |
+| kept utterances that are clean | 0.877 |
+| character error rate of kept transcripts (utterances covering a whole sentence, 331 characters) | 0.018 |
+| audio kept | 6.0 min (of 10.9 min measured) |
+
+![Share of utterances dropped per kind of problem, with and without separation](docs/images/detection.png)
+
+| problem mixed in | dropped | main rule |
+| --- | --- | --- |
+| noise 0-10 dB | 23 / 23 | `low_snr` |
+| music 0-8 dB | 21 / 21 | `low_snr` |
+| clipping | 18 / 18 | `clipping` |
+| MP3 32 kbit/s, 8 kHz | 20 / 23 | `band_limited` (the 3 missed are pieces of MP3 sentences the VAD split) |
+| another voice alone | 15 / 21 | `other_speaker` (male 8 / 8, similar female 7 / 13) |
+| another voice overlapping | 9 / 18 | `overlap` (male 9 / 11, similar female 0 / 7) |
+| music only | 3 / 3 | `no_transcript`, `no_speech` |
+
+**A similar voice gets through the default speaker thresholds about half the time.** The figure below re-judges the same measurements with other speaker thresholds (no model runs again, only selection). With these test voices, a whole-utterance threshold of 0.55 dropped every other-voice utterance and kept 97.7 % of the clean ones; a window threshold of 0.40 dropped 72 % of the overlaps and kept 98.5 % of the clean ones. TTS voices vary little within one speaker, and real recordings will likely give lower target similarities (a guess), so the defaults were not changed. Listen to the utterances near the threshold in `report.html` before choosing.
+
+![Dropped problem utterances, kept clean utterances and so on as the speaker thresholds change](docs/images/sweep.png)
+
+### Distributions
+
+![Distributions of estimated SNR, bandwidth, clipping, speaker similarity, lowest window and speech rate on the test utterances, with the default thresholds](docs/images/metrics.png)
+
+<sub>Blue: clean items; grey: items with a problem mixed in; dashed: default thresholds. The 257 test utterances.</sub>
+
+On the 21 utterances with noise or music mixed in, the estimated SNR differed from the mixing SNR by 0.0 dB on average (-2.4 to +3.2 dB). Clean utterances read 38.5 dB or more (median 42 dB, set by the -70 dBFS room tone).
+
+![SNR at mixing against estimated SNR](docs/images/snr.png)
+
+### What vocal separation (`--separate`) changes
+
+Running the same test split with Demucs first, 19 / 23 noise and 20 / 21 music utterances were kept. Their median estimated SNR after separation was 37.7 dB (noise) and 42.5 dB (music), and their median similarity to the target voice 0.70 and 0.77, a little below the clean utterances (0.80). Separation is off by default: in the author's original tests, running Demucs lowered the speaker similarity of the reference audio itself from 0.868 to 0.727. Use it when the only recordings you have are over music.
+
+### DNSMOS (`[mos]`, optional)
+
+On dev, DNSMOS P.835 OVRL was 2.64-3.36 for clean utterances and 1.09-2.51 for utterances with noise or music. With 2.6 as the threshold, test recall went from 0.858 to 0.874 and the share of clean utterances kept from 0.985 to 0.938. Clipped, band-limited and other-voice utterances had medians of 2.87-3.06, not separable from clean speech (3.09). On top of the SNR, bandwidth and speaker rules, DNSMOS added little here.
+
+### Reproducibility and speed
+
+- Building the test split twice from scratch, with separate output and cache folders, gave identical `utterances.jsonl` (every field), manifests and all 146 wav files byte for byte (`eval/results/determinism.json`).
+- Time for the two dev recordings (7.4 min) on the first run: segmenting 11.7 s, speaker 5.2 s, transcription 83 s, measuring 2.7 s, export 1.3 s. With other jobs running on the same GPU, transcribing the four test recordings took 575 s. Speed was not benchmarked carefully.
+- On later runs every model stage reads from the cache; the whole test split took about 40 s (with the measurements redone).
+
+### Where the numbers come from
+
+| numbers | source |
+| --- | --- |
+| "cleanliness more than training method" (speaker similarity 0.624-0.648 against 0.727; Demucs 0.868 → 0.727) | the author's original project notes (Irodori-TTS Speaker Inversion, tests with TTS-made voices) |
+| speaker thresholds 0.45 and 0.25 and the ranges behind them | the [voicesieve](https://github.com/khrtz/voicesieve) README (tests of its original tool) |
+| duration, clipping and speech-rate thresholds | defaults of the author's original tool |
+| every other number in this section | running `scripts/demo/` in this repository (`eval/results/*.json`) |
 
 ## Design decisions and what was tried and dropped
 
-(in progress)
+- **Measure at the file's own sample rate.** At 16 kHz nothing above 8 kHz is visible and MP3 band limits cannot be seen. The rate is changed only at export.
+- **Clipping is measured before separation.** Demucs smooths the flat tops away.
+- **Every reason is kept.** With only the first rule that fired you cannot tell what loosening a threshold would let in. The report also counts "dropped for this reason alone".
+- **One model stage at a time.** Running every stage per file would put Whisper, ECAPA and Demucs on the GPU together; each stage processes all files, then frees its model.
+- **SNR from 10 ms frames with 75 % overlap.** The first version used 32 ms half-overlapping frames; a pause-less synthetic utterance without any noise read 9.6 dB and the CI test saw a clean utterance dropped as `low_snr`. Short frames find noise-only frames even in the short gaps between syllables; the same utterance now reads about 40 dB, and the dev separation (clean 37 dB and up, noise and music 10.8 dB and below) holds. Taking the 5th instead of the 10th percentile also fixed the pause-less case but read music utterances as high as 21.8 dB.
+- **Bandwidth from a cliff in the noise floor, not in the mean spectrum.** The first version took "the highest frequency within 60 dB of the speech-band peak", which could not tell a cut from the natural high-frequency roll-off of speech. A cliff in the mean spectrum (30 dB) missed 32 kbit/s MP3, which rolls off over about 3 kHz; widening the cliff to 1 kHz then flagged half of the clean TTS utterances. The final test asks that the recording's noise floor (20th percentile of frame power) breaks off at a cliff and that even the loudest frames (99th percentile) stay down above it. On dev, clean utterances had floor drops of at most 14 dB and band-limited ones at least 32 dB.
+- **Edge-corrected smoothing.** A moving average with zero padding raised the dB level near the Nyquist frequency and made the band above a cut look 70 dB louder (in a band holding only 16-bit quantisation noise).
+- **voicesieve's utterance decision as is.** Utterances are passed as regions with settings that stop voicesieve from re-cutting them (`merge_gap=0`, unbounded `split_max`, `pad=0`); its per-recording re-centring is kept.
+- **No limiter.** Export applies a gain for the loudness target and lowers it if the peak would pass -1 dBFS, so the waveform keeps its shape.
+- **DNSMOS default 2.6.** It started as an unfounded 3.0, which dropped 33 % of the clean test utterances (median 3.09). Since this was noticed on test, the threshold was then chosen from the dev distribution alone, and the table above re-judges test with it.
 
 ## Limitations and known issues
 
-(in progress)
+- The evaluation is synthetic only. TTS voices are probably easier to tell apart than real recordings and vary less within one speaker (a guess). Not measured on real recordings.
+- A similar-sounding voice gets through the default speaker thresholds about half the time (table above). Overlap is judged in 1.5 s windows, so short backchannels over the target are missed.
+- The SNR estimate assumes stationary noise; bursts (a cough, a knock) and reverberation are not measured, and speech without gaps between syllables reads low.
+- The bandwidth estimate relies on the noise floor breaking off; a recording that had broadband noise added after the band limit, or one with no noise floor at all, can hide a gentle cut-off.
+- Clipping is counted as flat tops, so clipping smeared by MP3 and the like is not counted, and clips peaking under -12 dBFS are not measured.
+- The speech-rate defaults are for Japanese; change them for other languages. ja-whisper-guard's stock-phrase filter is Japanese-specific too.
+- The VAD also cuts at pauses inside sentences; pieces under one second are dropped as `too_short` (the two clean utterances dropped in test).
+- Each input file is read into memory whole (0.7 GB per hour at 48 kHz). Split very long single recordings first.
+- The cache key is path + size + mtime by default; moving the folder rebuilds everything (`input.hash_content = true` uses a content hash).
+- Hugging Face models are not pinned to a revision; `build.json` records library versions and model names. Pass a local path as `transcribe.model` to pin one.
+- GPU non-determinism may change results on another GPU or other library versions (two runs on the same machine matched).
+
+## DNSMOS
+
+Install `[mos]`, put `DNSMOS/DNSMOS/sig_bak_ovr.onnx` from Microsoft's [DNS-Challenge](https://github.com/microsoft/DNS-Challenge) into `~/.cache/voice-dataset-builder/dnsmos/` (or set `mos.model_dir`) and set `mos.enabled = true`. It is not downloaded automatically. The computation follows `dnsmos_local.py` from the same repository (16 kHz, 9.01 s windows, the P.835 calibration polynomials). That repository licenses code under MIT and documentation and other content under CC BY 4.0, and does not say which applies to the ONNX model files.
 
 ## Tests
 
 ```bash
 pip install -e ".[dev]"
 pytest                          # no models: measurements on synthetic signals, rules, manifests, caching and resume, failures, CLI
-pytest -m model                 # through Silero, ECAPA and Whisper (needs a GPU and the weights)
+pytest -m model                 # through Silero, ECAPA and Whisper (needs a GPU, the weights and the scripts/demo corpus)
 python scripts/make_figures.py  # rebuild docs/images/ from eval/results/
+```
+
+Rebuilding the evaluation (needs an environment with Irodori-TTS and a GPU):
+
+```bash
+python scripts/demo/synth_tts.py candidates --out eval/data/tts --seeds 0-11
+python scripts/demo/pick_voices.py eval/data/tts
+python scripts/demo/synth_tts.py lines --out eval/data/tts --target cand_05.wav --other cand_09.wav cand_00.wav
+python scripts/demo/mix.py --tts eval/data/tts --out eval/data/corpus
+python scripts/demo/evaluate.py --corpus eval/data/corpus --split test --config eval/configs/default.toml \
+    --out eval/out/test_default --results eval/results/test_default.json
 ```
 
 ## License
 
-voice-dataset-builder is MIT licensed ([LICENSE](LICENSE)).
+voice-dataset-builder is MIT licensed ([LICENSE](LICENSE)). The licenses of the dependencies and models: Model weights are not included in this repository.
 
-(table of dependencies and models in progress)
+| component | license | used for |
+| --- | --- | --- |
+| numpy, scipy, soundfile | BSD-3-Clause | always |
+| voicesieve, ja-whisper-guard | MIT | always |
+| PyTorch | BSD-3-Clause | `[models]`, `[separate]` |
+| Silero VAD (code and weights) | MIT | `[models]` |
+| SpeechBrain / `speechbrain/spkrec-ecapa-voxceleb` | Apache-2.0 / Apache-2.0 | `[models]` (speaker) |
+| faster-whisper / CTranslate2 | MIT / MIT | `[models]` (transcription) |
+| Whisper large-v3 (`Systran/faster-whisper-large-v3`) | MIT | `[models]` (transcription) |
+| Demucs (`htdemucs_ft`) | MIT | `[separate]` |
+| onnxruntime | MIT | `[mos]` |
+| DNSMOS P.835 | code MIT, other content CC BY 4.0, ONNX files not stated (see "DNSMOS") | `[mos]` |
+| matplotlib | Matplotlib License (PSF-style) | `[report]` |
+| PyYAML | MIT | `[yaml]` |
+| ffmpeg | LGPL / GPL (depending on the build; only called as a command) | ingest |
+| Irodori-TTS / `Aratako/Irodori-TTS-v4.1-Small` / `Aratako/Semantic-DACVAE-Japanese-32dim` | MIT / MIT (the model card has an Ethical Restrictions section) / MIT | only for making the evaluation audio (`scripts/demo/`) and the `irodori` export |
