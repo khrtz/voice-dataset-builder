@@ -1,0 +1,6 @@
+# The defaults plus DNSMOS P.835 (needs the [mos] extra and sig_bak_ovr.onnx, see the README).
+[mos]
+enabled = true
+
+[export]
+formats = ["jsonl", "ljspeech", "hf", "sbv2", "gptsovits"]

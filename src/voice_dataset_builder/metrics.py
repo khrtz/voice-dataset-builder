@@ -97,54 +97,77 @@ def clip_ratio(x: np.ndarray, sr: int, min_peak: float = 0.25, rel_level: float 
     return int(lengths[lengths >= run].sum()) / x.size
 
 
-def effective_bandwidth(x: np.ndarray, sr: int, cliff_db: float = 30.0, smooth_hz: float = 100.0) -> float:
-    """Frequency (Hz) of a steep cut-off in the long-term spectrum, or the Nyquist frequency when there is none.
+def _drops(db: np.ndarray, f: np.ndarray, gap_hz: float, below_hz: float = 1800.0) -> tuple[np.ndarray, np.ndarray]:
+    """For each frequency: the mean level over ``below_hz`` ending ``gap_hz`` under it, and that level minus the
+    highest level from ``gap_hz`` over it up to the Nyquist frequency."""
+    df = f[1] - f[0]
+    sm = _smooth(db, max(1, int(round(100 / df))))
+    gap = max(1, int(round(gap_hz / df)))
+    width = max(2, int(round(below_hz / df)))
+    c = np.concatenate([[0.0], np.cumsum(sm)])
+    idx = np.arange(len(f))
+    lo_a = np.clip(idx - gap - width, 0, None)
+    lo_b = np.clip(idx - gap, 0, None)
+    lo = (c[lo_b] - c[lo_a]) / np.maximum(lo_b - lo_a, 1)
+    sm2 = _smooth(db, max(1, int(round(300 / df))))
+    above = np.full(len(f), np.inf)
+    above[: len(f) - gap] = np.maximum.accumulate(sm2[::-1])[::-1][gap:]
+    valid = (lo_b - lo_a >= 2) & (idx + gap < len(f))
+    return lo, np.where(valid, lo - above, -np.inf)
 
-    MP3 and AAC encoders at low bit rates, telephone lines and resampling from 8/16/22.05 kHz leave a cliff: the
-    level falls by tens of dB within a few hundred Hz and stays down up to the Nyquist frequency. Natural speech
-    and microphone noise roll off gradually. The long-term spectrum (Welch, ~43 ms segments, smoothed over
-    ``smooth_hz``) is scanned for the frequency where the mean level of the 1.8 kHz below minus the highest level
-    above (smoothed over 300 Hz) is largest; it is a cut-off when that difference is at least ``cliff_db``,
-    and the reported frequency is where the level is 10 dB under the level below the cliff.
-    A gradual roll-off (a gentle low-pass filter) is not detected.
+
+def _edge(db: np.ndarray, f: np.ndarray, i: int, level: float) -> float:
+    """From bin ``i`` down to the highest frequency whose level is within 10 dB of ``level``."""
+    sm = _smooth(db, max(1, int(round(100 / (f[1] - f[0])))))
+    while i > 0 and sm[i] < level - 10.0:
+        i -= 1
+    return float(f[i])
+
+
+def effective_bandwidth(x: np.ndarray, sr: int) -> float:
+    """Frequency (Hz) of a cut-off in the spectrum, or the Nyquist frequency when there is none.
+
+    Low-bit-rate MP3/AAC, telephone lines and resampling from 8/16/22.05 kHz remove everything above a cut-off,
+    the recording's own noise floor included; natural speech and microphone noise roll off gradually and the noise
+    floor goes on up to the Nyquist frequency. Spectra of 21 ms frames are scanned for a cliff: a frequency where
+    "the mean level over 1.8 kHz ending some distance under it" minus "the highest level from the same distance over
+    it up to the Nyquist frequency" is large. Two tests; the lower edge found is returned:
+
+    - the noise floor (20th percentile of the frames per bin), 500 Hz either side, drops by 27 dB or more, that
+      floor is at least 15 dB under the mean there (it is noise, not speech), and the loudest frames (99th
+      percentile) drop by 20 dB or more too (no fricative ever goes over it). Finds encoders with a gentle slope
+      (32 kbit/s MP3 rolls off over about 3 kHz).
+    - the mean spectrum, 200 Hz either side, drops by 30 dB or more. Finds steep cuts without a noise floor
+      (a lossy file of a noiseless source, decoded to 16 bit).
+
+    The edge is where the level has fallen 10 dB under the level below the cliff. Values chosen on the dev split
+    of the demo corpus: clean utterances had noise-floor drops of at most 14 dB, band-limited ones at least 32 dB.
     """
-    from scipy.signal import welch
-
     x = np.asarray(x, dtype=np.float64)
     nyq = sr / 2
     if x.size < 256 or not np.any(x):
         return float("nan")
-    nper = min(len(x), 1 << int(round(math.log2(0.043 * sr))))
-    f, p = welch(x, sr, nperseg=nper)
-    df = f[1] - f[0]
-    db = 10 * np.log10(p + 1e-30)
-    k = max(1, int(round(smooth_hz / df)))
-    sm = _smooth(db, k)
-    gap = max(1, int(round(200 / df)))
-    below_w = max(2, int(round(1800 / df)))
-    # level under a candidate: mean of the smoothed dB over the 1.8 kHz below it (200 Hz gap)
-    c = np.concatenate([[0.0], np.cumsum(sm)])
-    idx = np.arange(len(f))
-    lo_a = np.clip(idx - gap - below_w, 0, None)
-    lo_b = np.clip(idx - gap, 0, None)
-    lo = (c[lo_b] - c[lo_a]) / np.maximum(lo_b - lo_a, 1)
-    # level above: the highest point of a 300 Hz smoothing from 200 Hz above the candidate to the Nyquist frequency
-    k2 = max(1, int(round(300 / df)))
-    sm2 = _smooth(db, k2)
-    suffix_max = np.maximum.accumulate(sm2[::-1])[::-1]
-    hi = np.full(len(f), np.inf)
-    hi[: len(f) - gap] = suffix_max[gap:]
-    ok = (f >= 2000) & (f <= nyq - 300) & (lo_b - lo_a >= 2)
-    d = np.where(ok, lo - hi, -np.inf)
-    best_i = int(np.argmax(d))
-    best, best_lo = float(d[best_i]), float(lo[best_i])
-    if not np.isfinite(best) or best < cliff_db:
-        return float(nyq)
-    # the edge: the highest frequency below the scan point still within 10 dB of the level under the cliff
-    edge = best_i
-    while edge > 0 and sm[edge] < best_lo - 10.0:
-        edge -= 1
-    return float(f[edge])
+    p, f = _frames_power(x, sr, 0.021)
+    if p.shape[0] < 3:
+        return float("nan")
+    mean_db = 10 * np.log10(p.mean(axis=0) + 1e-30)
+    floor_db = 10 * np.log10(np.percentile(p, 20, axis=0) + 1e-30)
+    hold_db = 10 * np.log10(np.percentile(p, 99, axis=0) + 1e-30)
+    band = (f >= 2000) & (f <= nyq - 300)
+    edges = [float(nyq)]
+    lo, d = _drops(floor_db, f, 500.0)
+    mlo, _ = _drops(mean_db, f, 500.0)
+    _, dh = _drops(hold_db, f, 500.0)
+    ok = band & (d >= 27.0) & (lo <= mlo - 15.0) & (dh >= 20.0)
+    if ok.any():
+        i = int(np.argmax(np.where(ok, d, -np.inf)))
+        edges.append(_edge(floor_db, f, i, float(lo[i])))
+    lo2, d2 = _drops(mean_db, f, 200.0)
+    ok2 = band & (d2 >= 30.0)
+    if ok2.any():
+        i = int(np.argmax(np.where(ok2, d2, -np.inf)))
+        edges.append(_edge(mean_db, f, i, float(lo2[i])))
+    return min(edges)
 
 
 def _smooth(v: np.ndarray, k: int) -> np.ndarray:

@@ -19,6 +19,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+import numpy as np
+
 from voice_dataset_builder import build, load_config
 from voice_dataset_builder.export import finite
 
@@ -96,7 +98,7 @@ def score(utts: list[dict], truth: dict[str, list[dict]], split: str) -> dict:
     clean_items = sum(1 for its in truth.values() for it in its if it["kind"] == "clean")
     clean_items_kept = len({(r["source"], r["item"]["start"]) for r in kept if r["kind"] == "clean"})
     snr_pairs = [[r["item"]["snr_db"], r["snr_db"], r["kind"]] for r in rows
-                 if r["kind"] in ("noise", "music") and "snr_db" in r.get("item", {}) and r.get("covers_item", 0) > 0.8]
+                 if r["kind"] in ("noise", "music") and "snr_db" in r.get("item", {}) and r.get("covers_item", 0) > 0.5]
     clean_snr = [r["snr_db"] for r in good if r.get("snr_db") is not None]
     return {
         "segments": len(rows), "degraded_segments": len(bad), "clean_segments": len(good),
@@ -112,6 +114,30 @@ def score(utts: list[dict], truth: dict[str, list[dict]], split: str) -> dict:
     }
 
 
+def sweep(utts: list[dict], truth: dict, split: str, cfg) -> list[dict]:
+    """Re-judge the same measurements with other speaker thresholds (no model runs again)."""
+    from voice_dataset_builder import judge
+
+    out = []
+    grid = [("speaker", v) for v in np.round(np.arange(0.35, 0.701, 0.05), 2)] +            [("window", v) for v in np.round(np.arange(0.15, 0.501, 0.05), 2)]
+    for which, v in grid:
+        st = float(v) if which == "speaker" else cfg.speaker.threshold
+        wt = float(v) if which == "window" else cfg.speaker.window_threshold
+        us = []
+        for u in utts:
+            u2 = dict(u)
+            u2["reasons"] = judge(u, cfg.quality, export_sr=cfg.export.sample_rate, speaker_threshold=st,
+                                  window_threshold=wt)
+            u2["kept"] = not u2["reasons"]
+            us.append(u2)
+        s = score(us, truth, split)
+        out.append({"param": which, "value": float(v), **{k: s[k] for k in (
+            "drop_precision", "drop_recall", "clean_kept_share", "kept_purity")},
+                    "other_dropped": s["by_kind"].get("other", {}).get("dropped_share"),
+                    "overlap_dropped": s["by_kind"].get("overlap", {}).get("dropped_share")})
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", required=True)
@@ -120,10 +146,13 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--results", required=True)
     ap.add_argument("--no-speaker", action="store_true")
+    ap.add_argument("--cache-dir", help="share the stage cache with another run (only the new stages run)")
     ap.add_argument("--rescore", action="store_true", help="only re-score an existing build (utterances.jsonl)")
     a = ap.parse_args()
     corpus = Path(a.corpus)
     cfg = load_config(a.config)
+    if a.cache_dir:
+        cfg.run.cache_dir = a.cache_dir
     if not a.no_speaker:
         cfg.speaker.references = [str(corpus / "enroll_target.wav")]
     truth = json.loads((corpus / "truth.json").read_text(encoding="utf-8"))
@@ -137,6 +166,17 @@ def main() -> None:
         utts, summary = res.utterances, res.summary
         meta = json.loads((Path(a.out) / "build.json").read_text(encoding="utf-8"))
     s = score(utts, truth, a.split)
+    s["sweep"] = sweep(utts, truth, a.split, cfg)
+    # level envelope of one recording, for the README's hero figure
+    import soundfile as sf
+
+    hero = sorted({u["source"] for u in utts})[0]
+    x, sr = sf.read(corpus / a.split / hero, dtype="float32")
+    hop = int(0.05 * sr)
+    n = len(x) // hop
+    env = 10 * np.log10((x[: n * hop].astype(np.float64).reshape(n, hop) ** 2).mean(axis=1) + 1e-12)
+    s["hero_recording"] = hero
+    s["envelopes"] = {hero: {"hop": 0.05, "rms_db": [round(float(v), 1) for v in env]}}
     s.update({"split": a.split, "config": Path(a.config).name, "speaker_stage": not a.no_speaker,
               "summary": summary, "timing_s": meta.get("timing_s"), "elapsed_s": round(time.time() - t0, 1),
               "versions": meta.get("versions"), "models": meta.get("models")})

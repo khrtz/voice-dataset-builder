@@ -221,6 +221,32 @@ def snr_cal(res: dict) -> None:
     plt.close(fig)
 
 
+def sweep(res: dict) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
+    defaults = {"speaker": 0.45, "window": 0.25}
+    titles = {"speaker": "speaker.threshold (whole utterance)", "window": "speaker.window_threshold (lowest 1.5 s window)"}
+    for ax, which in zip(axes, ("speaker", "window")):
+        rows = [r for r in res["sweep"] if r["param"] == which]
+        v = [r["value"] for r in rows]
+        ax.plot(v, [r["drop_recall"] * 100 for r in rows], color=ACCENT, lw=2.4, marker="o",
+                label="problem utterances dropped")
+        ax.plot(v, [r["clean_kept_share"] * 100 for r in rows], color=DARK, lw=1.8, ls="--", marker="s",
+                label="clean utterances kept")
+        ax.plot(v, [(r["other_dropped"] or 0) * 100 for r in rows], color=GREY, lw=1.6, marker="^",
+                label="other voice dropped")
+        ax.plot(v, [(r["overlap_dropped"] or 0) * 100 for r in rows], color=GREY, lw=1.6, ls=":", marker="v",
+                label="overlapping voice dropped")
+        ax.axvline(defaults[which], color=LIGHT, lw=6, zorder=0)
+        ax.set_title(titles[which], loc="left", fontsize=13)
+        ax.set_xlabel("threshold (default shaded)")
+    axes[0].set_ylabel("%")
+    axes[0].set_ylim(0, 104)
+    axes[1].legend(frameon=False, fontsize=11, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(OUT / "sweep.png", dpi=100)
+    plt.close(fig)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     pipeline()
@@ -233,6 +259,7 @@ def main() -> None:
     detection(res, sep)
     metrics(res)
     snr_cal(res)
+    sweep(res)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ Kinds of items: ``clean`` (the target voice alone), ``noise`` (stationary noise 
 (synthetic background music at 0-8 dB speech-to-music ratio), ``clip`` (gain then hard clipping), ``band``
 (an MP3 round trip at 32 kbit/s or a telephone-rate 8 kHz round trip, both with ffmpeg), ``other`` (another
 voice alone), ``overlap`` (another voice starting inside the target's sentence), ``music_only`` (a music sting
-without speech). A quiet pink-noise room tone (about -70 dBFS) runs under the whole recording.
+without speech). A quiet pink-noise room tone (about -70 dBFS) runs under the whole recording; band-limited items are processed
+after the tone is added, as if they came from another, lossy source.
 """
 
 from __future__ import annotations
@@ -124,6 +125,12 @@ def fade(n: int, k: int = 2400) -> np.ndarray:
     return w
 
 
+def band_limit(x: np.ndarray, how: str) -> np.ndarray:
+    if how.startswith("mp3"):
+        return ffmpeg_roundtrip(x, ["-c:a", "libmp3lame", "-b:a", "32k"], "mp3")
+    return resample_poly(resample_poly(x, 1, 6), 6, 1).astype(np.float32)[: len(x)]
+
+
 def make_item(kind: str, rng: np.random.Generator, tgt: np.ndarray, oth: np.ndarray | None) -> tuple[np.ndarray, dict]:
     """Returns (audio of the item including 0.25 s margins for added sound, parameters)."""
     m = int(0.25 * SR)
@@ -134,13 +141,8 @@ def make_item(kind: str, rng: np.random.Generator, tgt: np.ndarray, oth: np.ndar
             g = float(rng.uniform(3.0, 6.0))
             x = np.clip(x * g, -1.0, 1.0)
             p = {"gain": round(g, 2), "clipped_share": round(float(np.mean(np.abs(x) >= 1.0)), 4)}
-        elif kind == "band":
-            if rng.random() < 0.5:
-                x = ffmpeg_roundtrip(x, ["-c:a", "libmp3lame", "-b:a", "32k"], "mp3")
-                p = {"how": "mp3 32 kbit/s"}
-            else:
-                x = resample_poly(resample_poly(x, 1, 6), 6, 1).astype(np.float32)[: len(x)]
-                p = {"how": "8 kHz telephone rate"}
+        elif kind == "band":  # applied in main() after the room tone, so the tone is band-limited too
+            p = {"how": "mp3 32 kbit/s" if rng.random() < 0.5 else "8 kHz telephone rate"}
         return np.concatenate([np.zeros(m, np.float32), x, np.zeros(m, np.float32)]), p
     if kind == "other":
         assert oth is not None
@@ -197,7 +199,7 @@ def main() -> None:
         for _ in range(n_rec):
             kinds = [k for k, c in KINDS.items() for _ in range(c)]
             rng.shuffle(kinds)
-            parts, items, t = [], [], 0.0
+            parts, items, t, bands = [], [], 0.0, []
             for kind in kinds:
                 g = np.zeros(int(rng.uniform(0.6, 1.4) * SR), np.float32)
                 parts.append(g)
@@ -222,10 +224,14 @@ def main() -> None:
                               "text": tm["text"] if tm else None, "other_text": om["text"] if om else None,
                               "voice": (om or {}).get("voice"), **p})
                 parts.append(x.astype(np.float32))
+                if kind == "band":
+                    bands.append((int(round(t * SR)), int(round(t * SR)) + len(x), p["how"]))
                 t += len(x) / SR
             parts.append(np.zeros(SR, np.float32))
             y = np.concatenate(parts)
             y = y + pink(len(y), rng) * 10 ** (-70 / 20)
+            for a0, a1, how in bands:  # the band-limited items carry their own (band-limited) room tone
+                y[a0:a1] = band_limit(y[a0:a1], how)
             y = np.clip(y, -1.0, 1.0)
             name = f"rec_{rec_no:02d}.wav"
             sf.write(out / split / name, y, SR, subtype="PCM_16")

@@ -145,7 +145,7 @@ def test_report_can_be_remade(scene):
 def test_cli_config_and_inspect(tmp_path, capsys):
     assert main(["config"]) == 0
     text = capsys.readouterr().out
-    assert "[quality]" in text and "min_snr_db = 15.0" in text
+    assert "[quality]" in text and "min_snr_db = 20.0" in text
     (tmp_path / "c.toml").write_text(text, encoding="utf-8")
     assert main(["config", "-c", str(tmp_path / "c.toml")]) == 0
     assert capsys.readouterr().out == text

@@ -41,7 +41,7 @@ from .segment import VAD, make_vad, utterances
 
 log = logging.getLogger("voice_dataset_builder")
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 """Bump when a cached file's meaning changes."""
 EXIT_OK, EXIT_FATAL, EXIT_CONFIG, EXIT_PARTIAL = 0, 1, 2, 3
 

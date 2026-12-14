@@ -76,3 +76,15 @@ def test_bandwidth_with_16bit_noise_floor_above_the_cutoff():
     y = brickwall(voiced(3.0, sr, on=-0.8), sr, 8000)
     q = np.round(y * 32767) / 32767  # quantisation noise fills the band above the cut-off at about -145 dB
     assert effective_bandwidth(q, sr) == pytest.approx(8000, abs=900)
+
+
+def test_bandwidth_finds_a_gentle_cutoff_through_the_noise_floor():
+    from scipy.signal import butter, sosfiltfilt
+
+    sr = 48000
+    x = add_noise(voiced(4.0, sr), 45.0)  # a recording with a noise floor
+    sos = butter(8, 7000, fs=sr, output="sos")  # rolls off over a few kHz, like a low-bit-rate MP3
+    y = sosfiltfilt(sos, x).astype(np.float32)
+    bw = effective_bandwidth(y, sr)
+    assert 5000 < bw < 9000
+    assert effective_bandwidth(x, sr) == sr / 2

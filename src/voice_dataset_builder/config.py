@@ -1,13 +1,13 @@
 """Build configuration: one TOML (or YAML) file declares the stages, thresholds and output formats.
 
 Every tuning value is a named default below. The comment next to each value says where it comes from:
-"measured" values come from the evaluation in ``docs/evaluation.md`` or from the libraries this one builds on
+"measured" values come from the evaluation in the README ("Measured numbers") or from the libraries this one builds on
 (voicesieve, ja-whisper-guard); "chosen" values are conventions with the reason given.
 
 >>> cfg = BuildConfig()                      # all defaults
 >>> cfg = load_config("vdb.toml")            # doctest: +SKIP
 >>> cfg.quality.min_snr_db
-15.0
+20.0
 """
 
 from __future__ import annotations
@@ -112,9 +112,10 @@ class QualityThresholds:
     """Seconds. Shorter clips carry little prosody and are often cut words (voicekit default)."""
     max_duration: float | None = 20.0
     """Seconds. Long clips blow up batch memory; most TTS recipes cap at 15-20 s (voicekit default)."""
-    min_snr_db: float | None = 15.0
+    min_snr_db: float | None = 20.0
     """Estimated SNR (spectral percentile method, ``metrics.estimate_snr``). Chosen on the dev split of the
-    synthetic evaluation (docs/evaluation.md)."""
+    synthetic evaluation (README, "Measured numbers"): utterances mixed with noise or music at 0-10 dB read at most
+    13.5 dB, clean ones at least 38 dB; 20 dB keeps a margin above the noisy side."""
     max_clip_ratio: float | None = 0.001
     """Share of samples in flat runs at the peak (``metrics.clip_ratio``). voicekit's value."""
     min_bandwidth_ratio: float | None = 0.8
