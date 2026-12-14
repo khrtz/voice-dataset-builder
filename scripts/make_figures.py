@@ -85,9 +85,9 @@ def hero(res: dict, rec: str) -> None:
     rows = [r for r in res["rows"] if r["source"] == rec]
     env = res.get("envelopes", {}).get(rec)
     end = max(r["end"] for r in rows) + 1
-    fig = plt.figure(figsize=(14, 6.2))
-    ax = fig.add_axes([0.04, 0.47, 0.68, 0.38])
-    ax2 = fig.add_axes([0.04, 0.12, 0.68, 0.27], sharex=ax)
+    fig = plt.figure(figsize=(14, 5.8))
+    ax = fig.add_axes([0.13, 0.52, 0.58, 0.38])
+    ax2 = fig.add_axes([0.13, 0.11, 0.58, 0.32], sharex=ax)
     if env:
         e = np.array(env["rms_db"])
         t = np.arange(len(e)) * env["hop"]
@@ -114,26 +114,26 @@ def hero(res: dict, rec: str) -> None:
     ax2.set_xlabel("time (s)")
     ax2.set_title("utterances: kept, or dropped with the first reason", loc="left", fontsize=14)
     s = res["summary"]
-    side = fig.add_axes([0.76, 0.12, 0.22, 0.73])
+    side = fig.add_axes([0.745, 0.11, 0.245, 0.79])
     side.axis("off")
     side.add_patch(Rectangle((0, 0), 1, 1, fill=False, edgecolor="#555b63", lw=1.4))
-    lines = [("dataset (whole test split)", 15, DARK, "bold"),
-             (f"{s['kept']} of {s['utterances']} utterances kept", 14, ACCENT, "bold"),
-             (f"{s['kept_seconds'] / 60:.1f} min of {s['total_seconds'] / 60:.1f} min", 14, DARK, "normal"),
+    lines = [("output (whole test split)", 14, DARK, "bold"),
+             (f"{s['kept']} of {s['utterances']} utterances kept", 13, ACCENT, "bold"),
+             (f"{s['kept_seconds'] / 60:.1f} of {s['total_seconds'] / 60:.1f} min", 13, DARK, "normal"),
              ("", 8, DARK, "normal"),
-             (f"dropped utterances that had a", 13, DARK, "normal"),
-             (f"problem mixed in: {res['drop_recall'] * 100:.0f} %", 13, DARK, "normal"),
-             (f"kept that were clean: {res['kept_purity'] * 100:.0f} %", 13, DARK, "normal"),
+             ("utterances with a problem", 12, DARK, "normal"),
+             (f"  mixed in, dropped: {res['drop_recall'] * 100:.0f} %", 12, DARK, "normal"),
+             (f"clean utterances kept: {res['clean_kept_share'] * 100:.0f} %", 12, DARK, "normal"),
              ("", 8, DARK, "normal"),
-             ("wavs/  44.1 kHz, -20 LUFS", 12, "#454b52", "normal"),
-             ("manifest.jsonl  metadata.csv", 12, "#454b52", "normal"),
-             ("esd.list  gptsovits.list", 12, "#454b52", "normal"),
-             ("utterances.csv  report.html", 12, "#454b52", "normal"),
-             ("DATACARD.md  summary.json", 12, "#454b52", "normal")]
-    y = 0.93
+             ("wavs/ (44.1 kHz, -20 LUFS)", 11.5, "#454b52", "normal"),
+             ("manifest.jsonl, metadata.csv", 11.5, "#454b52", "normal"),
+             ("esd.list, gptsovits.list", 11.5, "#454b52", "normal"),
+             ("utterances.csv, report.html", 11.5, "#454b52", "normal"),
+             ("DATACARD.md, summary.json", 11.5, "#454b52", "normal")]
+    y = 0.94
     for text, size, color, weight in lines:
         side.text(0.06, y, text, fontsize=size, color=color, weight=weight, va="top")
-        y -= 0.075 if size > 9 else 0.04
+        y -= 0.072 if size > 9 else 0.035
     fig.savefig(OUT / "hero.png", dpi=100)
     plt.close(fig)
 
@@ -149,11 +149,12 @@ def detection(res: dict, res_sep: dict | None) -> None:
     ax.barh(y - (hgt / 2 if res_sep else 0), vals, height=hgt, color=[ACCENT] * len(kinds) + ["#3d7a3d"],
             label="default")
     if res_sep:
-        vs = [res_sep["by_kind"].get(k, {"dropped_share": 0})["dropped_share"] * 100 for k in kinds]
+        vs = [res_sep["by_kind"][k]["dropped_share"] * 100 if k in res_sep["by_kind"] else None for k in kinds]
         vs.append((1 - res_sep["by_kind"]["clean"]["dropped_share"]) * 100)
-        ax.barh(y + hgt / 2, vs, height=hgt, color=LIGHT, label="with --separate")
+        ax.barh(y + hgt / 2, [v or 0 for v in vs], height=hgt, color=LIGHT, label="with --separate")
         for yi, v in zip(y, vs):
-            ax.text(v + 1, yi + hgt / 2, f"{v:.0f}", va="center", fontsize=11, color="#454b52")
+            ax.text((v or 0) + 1, yi + hgt / 2, "no utterance cut" if v is None else f"{v:.0f}", va="center",
+                    fontsize=11, color="#454b52")
     for yi, v in zip(y, vals):
         ax.text(v + 1, yi - (hgt / 2 if res_sep else 0), f"{v:.0f}", va="center", fontsize=12)
     labels = [f"{KIND_LABEL[k]}  (n={res['by_kind'][k]['segments']})" for k in kinds]
@@ -163,7 +164,7 @@ def detection(res: dict, res_sep: dict | None) -> None:
     ax.set_xlim(0, 112)
     ax.set_xlabel("% of utterances dropped (last row: % of clean utterances kept)")
     if res_sep:
-        ax.legend(frameon=False, loc="lower right", fontsize=12)
+        ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "detection.png", dpi=100)
     plt.close(fig)
@@ -211,7 +212,7 @@ def snr_cal(res: dict) -> None:
         sel = np.array([x == k for x in kinds])
         if sel.any():
             ax.scatter(p[sel, 0], p[sel, 1], color=c, marker=m, s=46, label=f"{k} mixed in")
-    lim = [min(-2, p.min() - 2), max(30, p.max() + 2)]
+    lim = [min(-2, p.min() - 2), p.max() + 3]
     ax.plot(lim, lim, color=DARK, lw=1, ls=":")
     ax.set_xlabel("SNR it was mixed at (dB)")
     ax.set_ylabel("estimated SNR (dB)")
@@ -222,7 +223,7 @@ def snr_cal(res: dict) -> None:
 
 
 def sweep(res: dict) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), sharey=True)
     defaults = {"speaker": 0.45, "window": 0.25}
     titles = {"speaker": "speaker.threshold (whole utterance)", "window": "speaker.window_threshold (lowest 1.5 s window)"}
     for ax, which in zip(axes, ("speaker", "window")):
@@ -241,8 +242,9 @@ def sweep(res: dict) -> None:
         ax.set_xlabel("threshold (default shaded)")
     axes[0].set_ylabel("%")
     axes[0].set_ylim(0, 104)
-    axes[1].legend(frameon=False, fontsize=11, loc="lower left")
-    fig.tight_layout()
+    h, lab = axes[1].get_legend_handles_labels()
+    fig.legend(h, lab, frameon=False, fontsize=12, loc="lower center", ncol=4)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(OUT / "sweep.png", dpi=100)
     plt.close(fig)
 

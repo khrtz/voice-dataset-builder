@@ -137,8 +137,10 @@ class QualityThresholds:
     """None = use ``speaker.threshold``."""
     min_window_similarity: float | None = None
     """None = use ``speaker.window_threshold``."""
-    min_dnsmos_ovrl: float | None = 3.0
-    """DNSMOS P.835 OVRL (only when ``mos.enabled``)."""
+    min_dnsmos_ovrl: float | None = 2.6
+    """DNSMOS P.835 OVRL (only when ``mos.enabled``). Chosen on the dev split of the demo corpus: clean utterances
+    2.64-3.36, utterances with noise or music mixed in 1.09-2.51. DNSMOS does not separate clipping, band limits or
+    other voices from clean speech there (medians 2.87-3.04 against 3.05)."""
 
 
 @dataclass

@@ -1,0 +1,9 @@
+{
+ "what": "test split built twice from scratch (separate output and cache folders), default configuration, seed 0, same machine",
+ "utterances": [257, 257],
+ "differing_fields_in_utterances_jsonl": 0,
+ "manifest.jsonl_sha1_10": ["e13fb11b85", "e13fb11b85"],
+ "metadata.csv_sha1_10": ["e53454d975", "e53454d975"],
+ "esd.list_sha1_10": ["7f72c4d451", "7f72c4d451"],
+ "wav_files_byte_identical": "146 / 146"
+}

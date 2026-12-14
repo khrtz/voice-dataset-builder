@@ -95,7 +95,8 @@ def score(utts: list[dict], truth: dict[str, list[dict]], split: str) -> dict:
             ref, hyp = norm(r["item"]["text"]), norm(r.get("text", ""))
             errs += edit_distance(ref, hyp)
             chars += len(ref)
-    clean_items = sum(1 for its in truth.values() for it in its if it["kind"] == "clean")
+    clean_items = sum(1 for key, its in truth.items() if key.startswith(f"{split}/") for it in its
+                      if it["kind"] == "clean")
     clean_items_kept = len({(r["source"], r["item"]["start"]) for r in kept if r["kind"] == "clean"})
     snr_pairs = [[r["item"]["snr_db"], r["snr_db"], r["kind"]] for r in rows
                  if r["kind"] in ("noise", "music") and "snr_db" in r.get("item", {}) and r.get("covers_item", 0) > 0.5]
