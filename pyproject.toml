@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-dataset-builder"
+version = "0.1.0"
+description = "Turn a folder of recordings into a clean utterance dataset for TTS and voice training: separation, VAD, speaker filtering, Whisper transcripts with hallucination guards, per-utterance quality metrics with reasons, loudness-matched export, manifests for common trainers, and a data card."
+readme = "README.en.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "khrtz" }]
+requires-python = ">=3.10"
+keywords = ["tts", "speech", "dataset", "voice", "whisper", "vad", "snr", "loudness", "data-quality"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.9",
+    "soundfile>=0.12",
+    "tomli>=2.0; python_version < '3.11'",
+    "voicesieve @ git+https://github.com/khrtz/voicesieve",
+    "ja-whisper-guard @ git+https://github.com/khrtz/ja-whisper-guard",
+]
+
+[project.optional-dependencies]
+# Silero VAD and ECAPA speaker embeddings (voicesieve), faster-whisper (ja-whisper-guard)
+models = [
+    "voicesieve[models] @ git+https://github.com/khrtz/voicesieve",
+    "ja-whisper-guard[whisper] @ git+https://github.com/khrtz/ja-whisper-guard",
+]
+# Demucs vocals (voicesieve.separate)
+separate = ["voicesieve[separate] @ git+https://github.com/khrtz/voicesieve"]
+# DNSMOS P.835 (ONNX)
+mos = ["onnxruntime>=1.16"]
+# figures in the HTML report
+report = ["matplotlib>=3.6"]
+yaml = ["pyyaml>=6"]
+all = ["voice-dataset-builder[models,separate,mos,report,yaml]"]
+dev = ["pytest>=7", "matplotlib>=3.6", "pyyaml>=6"]
+
+[project.scripts]
+vdb = "voice_dataset_builder.cli:main"
+
+[project.urls]
+Repository = "https://github.com/khrtz/voice-dataset-builder"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voice_dataset_builder"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["eval/data", "eval/out", "docs/images"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["model: needs model weights, torch and usually a GPU (deselected by default; run with -m model)"]
+addopts = "-m \"not model\""

@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+coverage.json
+htmlcov/
+.env
+# model weights and caches
+*.onnx
+*.pt
+*.ckpt
+*.th
+*.safetensors
+.vdb-cache/
+# audio, outputs and the generated demo corpus
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+out/
+eval/data/
+eval/out/
