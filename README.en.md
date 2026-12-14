@@ -403,7 +403,7 @@ python scripts/demo/evaluate.py --corpus eval/data/corpus --split test --config 
 
 ## License
 
-voice-dataset-builder is MIT licensed ([LICENSE](LICENSE)). The licenses of the dependencies and models: Model weights are not included in this repository.
+voice-dataset-builder is MIT licensed ([LICENSE](LICENSE)). Model weights are not included in this repository. The licenses of the dependencies and models:
 
 | component | license | used for |
 | --- | --- | --- |
