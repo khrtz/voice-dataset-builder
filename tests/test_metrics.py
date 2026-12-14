@@ -69,3 +69,10 @@ def test_silence_ratio():
     t = np.arange(sr) / sr
     x = np.concatenate([np.zeros(sr), 0.5 * np.sin(2 * np.pi * 220 * t)])
     assert silence_ratio(x, sr) == pytest.approx(0.5, abs=0.05)
+
+
+def test_bandwidth_with_16bit_noise_floor_above_the_cutoff():
+    sr = 44100
+    y = brickwall(voiced(3.0, sr, on=-0.8), sr, 8000)
+    q = np.round(y * 32767) / 32767  # quantisation noise fills the band above the cut-off at about -145 dB
+    assert effective_bandwidth(q, sr) == pytest.approx(8000, abs=900)

@@ -103,8 +103,8 @@ def effective_bandwidth(x: np.ndarray, sr: int, cliff_db: float = 30.0, smooth_h
     MP3 and AAC encoders at low bit rates, telephone lines and resampling from 8/16/22.05 kHz leave a cliff: the
     level falls by tens of dB within a few hundred Hz and stays down up to the Nyquist frequency. Natural speech
     and microphone noise roll off gradually. The long-term spectrum (Welch, ~43 ms segments, smoothed over
-    ``smooth_hz``) is scanned for the frequency where the median level of the 1.8 kHz below minus the 95th
-    percentile of everything above is largest; it is a cut-off when that difference is at least ``cliff_db``,
+    ``smooth_hz``) is scanned for the frequency where the mean level of the 1.8 kHz below minus the highest level
+    above (smoothed over 300 Hz) is largest; it is a cut-off when that difference is at least ``cliff_db``,
     and the reported frequency is where the level is 10 dB under the level below the cliff.
     A gradual roll-off (a gentle low-pass filter) is not detected.
     """
@@ -119,26 +119,38 @@ def effective_bandwidth(x: np.ndarray, sr: int, cliff_db: float = 30.0, smooth_h
     df = f[1] - f[0]
     db = 10 * np.log10(p + 1e-30)
     k = max(1, int(round(smooth_hz / df)))
-    sm = np.convolve(db, np.ones(k) / k, mode="same")
+    sm = _smooth(db, k)
     gap = max(1, int(round(200 / df)))
     below_w = max(2, int(round(1800 / df)))
-    best, best_i, best_lo = -np.inf, -1, 0.0
-    # candidates from 2 kHz to 300 Hz under the Nyquist frequency
-    for i in range(int(2000 / df), len(f) - int(300 / df)):
-        lo = sm[max(0, i - gap - below_w): i - gap]
-        hi = sm[i + gap:]
-        if lo.size < 2 or hi.size < 2:
-            continue
-        d = float(np.median(lo) - np.percentile(hi, 95))
-        if d > best:
-            best, best_i, best_lo = d, i, float(np.median(lo))
-    if best_i < 0 or best < cliff_db:
+    # level under a candidate: mean of the smoothed dB over the 1.8 kHz below it (200 Hz gap)
+    c = np.concatenate([[0.0], np.cumsum(sm)])
+    idx = np.arange(len(f))
+    lo_a = np.clip(idx - gap - below_w, 0, None)
+    lo_b = np.clip(idx - gap, 0, None)
+    lo = (c[lo_b] - c[lo_a]) / np.maximum(lo_b - lo_a, 1)
+    # level above: the highest point of a 300 Hz smoothing from 200 Hz above the candidate to the Nyquist frequency
+    k2 = max(1, int(round(300 / df)))
+    sm2 = _smooth(db, k2)
+    suffix_max = np.maximum.accumulate(sm2[::-1])[::-1]
+    hi = np.full(len(f), np.inf)
+    hi[: len(f) - gap] = suffix_max[gap:]
+    ok = (f >= 2000) & (f <= nyq - 300) & (lo_b - lo_a >= 2)
+    d = np.where(ok, lo - hi, -np.inf)
+    best_i = int(np.argmax(d))
+    best, best_lo = float(d[best_i]), float(lo[best_i])
+    if not np.isfinite(best) or best < cliff_db:
         return float(nyq)
     # the edge: the highest frequency below the scan point still within 10 dB of the level under the cliff
     edge = best_i
     while edge > 0 and sm[edge] < best_lo - 10.0:
         edge -= 1
     return float(f[edge])
+
+
+def _smooth(v: np.ndarray, k: int) -> np.ndarray:
+    """Moving average that does not pull the ends towards zero."""
+    w = np.ones(k)
+    return np.convolve(v, w, mode="same") / np.convolve(np.ones_like(v), w, mode="same")
 
 
 def frame_db(x: np.ndarray, sr: int, frame_s: float = 0.02) -> np.ndarray:

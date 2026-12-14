@@ -5,9 +5,11 @@ from __future__ import annotations
 import numpy as np
 
 
-def voiced(seconds: float, sr: int, f0: float = 150.0, seed: int = 0, syllable_hz: float = 4.0) -> np.ndarray:
+def voiced(seconds: float, sr: int, f0: float = 150.0, seed: int = 0, syllable_hz: float = 4.0,
+           on: float = -0.3) -> np.ndarray:
     """Harmonic signal (f0 with vibrato, 30 harmonics with -6 dB/oct tilt) under a syllable-rate on/off envelope,
-    plus short fricative-like noise bursts up to the Nyquist frequency. Peak 0.5."""
+    plus short fricative-like noise bursts up to the Nyquist frequency. Peak 0.5. ``on``: the envelope is on
+    while sin(2 pi syllable_hz t) > on (-0.3: 60 % of the time, -0.8: 80 %)."""
     rng = np.random.default_rng(seed)
     n = int(seconds * sr)
     t = np.arange(n) / sr
@@ -17,7 +19,7 @@ def voiced(seconds: float, sr: int, f0: float = 150.0, seed: int = 0, syllable_h
     for k in range(1, 31):
         if k * f0 * 1.06 < sr / 2:
             x += np.sin(k * ph) / k
-    env = (np.sin(2 * np.pi * syllable_hz * t) > -0.3).astype(float)
+    env = (np.sin(2 * np.pi * syllable_hz * t) > on).astype(float)
     env = np.convolve(env, np.ones(int(0.01 * sr)) / int(0.01 * sr), mode="same")
     x = x * env
     fric = rng.standard_normal(n) * ((np.sin(2 * np.pi * 1.3 * t) > 0.8).astype(float)) * 0.3

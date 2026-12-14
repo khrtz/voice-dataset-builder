@@ -14,7 +14,6 @@ How close a trained voice sounds to its source depends more on how clean the tra
 
 Ingest (ffmpeg) → optional vocal separation (Demucs) → cut into utterances (VAD) → optional speaker filtering (voicesieve) → transcription with hallucination removal (ja-whisper-guard) → per-utterance quality scoring and selection → loudness-matched export → training manifests, a report and a data card.
 
-> **Do not train on anyone's voice without their permission.** Also follow the terms of the TTS model you train (for example the ethical restrictions in the Irodori-TTS model card).
 
 ## Install
 
