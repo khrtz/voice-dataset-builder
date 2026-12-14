@@ -140,3 +140,20 @@ def test_report_can_be_remade(scene):
     (tmp / "out" / "report.html").unlink()
     assert main(["report", str(tmp / "out")]) == 0
     assert "Drop reasons" in (tmp / "out" / "report.html").read_text(encoding="utf-8")
+
+
+def test_cli_config_and_inspect(tmp_path, capsys):
+    assert main(["config"]) == 0
+    text = capsys.readouterr().out
+    assert "[quality]" in text and "min_snr_db = 15.0" in text
+    (tmp_path / "c.toml").write_text(text, encoding="utf-8")
+    assert main(["config", "-c", str(tmp_path / "c.toml")]) == 0
+    assert capsys.readouterr().out == text
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
+    from scenes import SR, utt
+
+    sf.write(tmp_path / "x.wav", utt(2.0, 1), SR)
+    assert main(["inspect", str(tmp_path / "x.wav")]) == 0
+    row = json.loads(capsys.readouterr().out)
+    assert row["sample_rate"] == SR and row["clip_ratio"] == 0.0

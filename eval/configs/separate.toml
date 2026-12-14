@@ -1,0 +1,6 @@
+# The defaults plus Demucs vocal separation before everything else.
+[separate]
+enabled = true
+
+[export]
+formats = ["jsonl", "ljspeech", "hf", "sbv2", "gptsovits"]

@@ -1,0 +1,3 @@
+# The defaults, with every manifest format that needs no extra package.
+[export]
+formats = ["jsonl", "ljspeech", "hf", "sbv2", "gptsovits"]
